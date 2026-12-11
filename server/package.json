@@ -4,13 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev": "cf dev",
+    "deploy": "cf deploy --no-provision",
     "test": "vitest run",
-    "typecheck": "wrangler types --check && tsc --noEmit"
+    "types": "cf workers types",
+    "typecheck": "cf workers types && tsc --noEmit"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.1",
+    "cf": "^1.0.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.172.1"

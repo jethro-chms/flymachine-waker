@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [
     cloudflareTest({
-      wrangler: { configPath: "./wrangler.jsonc" },
+      config: true, // cloudflare.config.ts
       miniflare: { bindings: { ADMIN_TOKEN: "test-admin-token" } },
     }),
   ],

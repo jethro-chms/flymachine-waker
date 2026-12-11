@@ -73,7 +73,7 @@ export async function createAccount(
 }
 
 export function machineStub(accountId: string, app: string, machine: string): DurableObjectStub<Machine> {
-  return env.MACHINES.getByName(`${accountId}:${app}/${machine}`);
+  return exports.Machine.getByName(`${accountId}:${app}/${machine}`);
 }
 
 export async function alarmAt(stub: DurableObjectStub): Promise<number | null> {

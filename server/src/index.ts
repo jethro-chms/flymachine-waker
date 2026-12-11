@@ -1,3 +1,4 @@
+import { exports } from "cloudflare:workers";
 import {
   type Account,
   type AuthenticatedAccount,
@@ -65,7 +66,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     const auth = await requireAccount(request, env);
     const app = checkName(parts[2] as string, "app");
     const machine = checkName(parts[3] as string, "machine");
-    const stub = machineStub(env, auth.account.account_id, app, machine);
+    const stub = machineStub(auth.account.account_id, app, machine);
     const ref = { account_id: auth.account.account_id, key_hash: auth.keyHash, app, machine };
 
     if (action === "heartbeat") {
@@ -139,14 +140,14 @@ async function listMachines(env: Env, { account }: AuthenticatedAccount): Promis
   const views = await Promise.all(
     names.map((name) => {
       const [app = "", machine = ""] = name.split("/");
-      return machineStub(env, account.account_id, app, machine).view();
+      return machineStub(account.account_id, app, machine).view();
     }),
   );
   return json({ machines: views.filter((v) => v !== null) });
 }
 
-function machineStub(env: Env, accountId: string, app: string, machine: string) {
-  return env.MACHINES.getByName(`${accountId}:${app}/${machine}`);
+function machineStub(accountId: string, app: string, machine: string) {
+  return exports.Machine.getByName(`${accountId}:${app}/${machine}`);
 }
 
 function allow(method: string, methods: string[]): void {

@@ -4,66 +4,158 @@ Cloudflare Worker that wakes stopped Fly.io Machines at the times their agent
 asks for, and alerts when they do not come back, go silent or report
 problems. The contract is [`../DESIGN.md`](../DESIGN.md).
 
+- `cloudflare.config.ts` — the project configuration for the
+  [`cf` CLI](https://developers.cloudflare.com/cf/): the Worker, its secret
+  and KV binding, and the `Machine` Durable Object class.
 - `src/index.ts` — Worker: routing, auth, validation for the v1 JSON API.
 - `src/machine.ts` — `Machine` Durable Object (SQLite-backed), one per
   Machine, named `<account_id>:<app>/<machine>`: state, deadlines, the alarm.
+  The Worker reaches it through `exports.Machine` (`ctx.exports`), so it has
+  no binding of its own.
 - `src/accounts.ts` — accounts in KV under `account:<sha256 hex of key>`;
   Machine index under `machine:<account_id>:<app>/<machine>`.
 - `src/alerts.ts` — webhook delivery; `src/runtime.ts` — clock and outbound
   `fetch`, replaced in tests.
 
-## Build and test
+## Requirements
 
-Requires Node.js 22.12+ (or 24+). This directory uses pnpm (`pnpm-lock.yaml`); `npm` works too.
+- A Cloudflare account. The Workers Free plan is enough to start; Durable
+  Objects with SQLite storage and KV are available on it.
+- Node.js 22.12+ (or 24+).
+- The `cf` CLI. The project has it as a development dependency, so
+  `npx cf …` and the `npm run` scripts work without a global install. To
+  have `cf` on your `PATH` everywhere:
+
+  ```sh
+  npm install --global cf
+  cf --version
+  ```
+
+  `cf` keeps its own login; it does not reuse a Wrangler login. Wrangler is
+  still installed in the project, because `cf` builds this Worker with
+  Wrangler's bundler, but you never run `wrangler` yourself.
+
+This directory uses pnpm (`pnpm-lock.yaml`); `npm` works too.
+
+## Build and test
 
 ```sh
 npm install
-npm test            # vitest in the Workers runtime (@cloudflare/vitest-plugin)
-npm run typecheck   # checks worker-configuration.d.ts is current, then tsc --noEmit
+npm test            # vitest in the Workers runtime, configured from cloudflare.config.ts
+npm run typecheck   # cf workers types (writes .cloudflare/types/), then tsc --noEmit
 ```
 
-After changing `wrangler.jsonc`, regenerate the binding types with
-`npx wrangler types`.
+## Set up (once per Cloudflare account)
 
-## Configure and deploy
+All commands run in this `server/` directory.
 
-1. Log in: `npx wrangler login`.
-2. Create the KV namespace and record its id in `wrangler.jsonc`:
+1. **Sign in.**
 
    ```sh
-   npx wrangler kv namespace create waker --binding KV --update-config
+   cf auth login        # add --no-browser over SSH; approve the link elsewhere
+   cf auth whoami
    ```
 
-3. Set the admin token (used only to create accounts):
+   For unattended use (CI), set `CLOUDFLARE_API_TOKEN` instead, with a token
+   that can edit Workers scripts and Workers KV for the account.
+
+2. **Choose the account.** If your login can reach several accounts, record
+   the one to use in `server/.env` (untracked; `cf` reads
+   `CLOUDFLARE_ACCOUNT_ID` from it):
 
    ```sh
-   openssl rand -base64 32 | tr -d '\n' | npx wrangler secret put ADMIN_TOKEN
+   cf accounts list | jq -r '.[] | "\(.id)  \(.name)"'
+   echo "CLOUDFLARE_ACCOUNT_ID=<account id>" >> .env
    ```
 
-4. Deploy: `npm run deploy`. Wrangler prints the Worker URL, e.g.
+3. **Create the KV namespace** for accounts and the Machine index, and record
+   its ID in the same `.env` (read by `cloudflare.config.ts`):
+
+   ```sh
+   cf kv namespaces create --title flymachine-waker | jq -r .id
+   echo "WAKER_KV_NAMESPACE_ID=<id printed above>" >> .env
+   ```
+
+   `npm run deploy` passes `--no-provision`, so a missing ID fails the deploy
+   instead of silently creating a new, empty namespace.
+
+4. **Make sure the account has a `workers.dev` subdomain** (Workers & Pages →
+   your subdomain in the dashboard), or add a route or custom domain to
+   `cloudflare.config.ts` later. The Worker URL is then
    `https://flymachine-waker.<subdomain>.workers.dev`.
 
-### Create an account
+5. **Create the admin token** (used only to create accounts) and deploy with
+   it. Keep a copy somewhere safe, e.g. a password manager:
+
+   ```sh
+   umask 077
+   printf 'ADMIN_TOKEN=%s\n' "$(openssl rand -base64 32 | tr -d '\n')" > .admin-token.env
+   npx cf deploy --no-provision --secrets-file .admin-token.env
+   ```
+
+   `cf deploy` builds the Worker, uploads a new version with the secret, and
+   prints the Worker URL. `npx cf workers secrets list --worker flymachine-waker`
+   should now show `ADMIN_TOKEN`. Store the token, then
+   `rm .admin-token.env`.
+
+6. **Create an account** for your apps (the waker's own account, not the
+   Cloudflare one):
+
+   ```sh
+   WAKER_URL=https://flymachine-waker.<subdomain>.workers.dev
+   ADMIN_TOKEN=<the admin token>
+   curl -sS -X POST "$WAKER_URL/v1/accounts" \
+     -H "Authorization: Bearer $ADMIN_TOKEN" \
+     -H 'Content-Type: application/json' \
+     -d '{"name": "jethro", "alert_webhook_url": "https://ntfy.sh/<your topic>"}'
+   # 201 {"account_id": "…", "key": "…"}
+   ```
+
+   The `key` is shown once; the waker stores only its SHA-256. Each app gets
+   it as Fly secrets, together with the Worker URL:
+
+   ```sh
+   fly secrets set -a <app> WAKER_URL="$WAKER_URL" WAKER_KEY=<key>
+   ```
+
+   Change the account later with `PATCH /v1/account` and the account key,
+   e.g. `{"alert_webhook_url": null}` to only log alerts, or
+   `{"allowed_wake_hosts": ["app.example.org"]}` for a wake URL outside
+   `<app>.fly.dev`.
+
+## Deploy changes
 
 ```sh
-curl -sS -X POST https://flymachine-waker.<subdomain>.workers.dev/v1/accounts \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"name": "jethro", "alert_webhook_url": "https://ntfy.sh/my-topic", "allowed_wake_hosts": []}'
-# 201 {"account_id": "…", "key": "…"}
+npm run deploy      # cf deploy --no-provision
 ```
 
-The `key` is shown once; only its SHA-256 is stored. Give it to each app as
-the Fly secret `WAKER_KEY`, with `WAKER_URL` set to the Worker URL. Later
-changes: `PATCH /v1/account` with the account key, e.g.
-`{"alert_webhook_url": null}` to only log alerts.
+Secrets are not part of `cloudflare.config.ts`: a deploy without
+`--secrets-file` keeps the `ADMIN_TOKEN` already on the Worker. To rotate it,
+deploy again with a new `--secrets-file`, or
+`npx cf workers secrets update ADMIN_TOKEN --worker flymachine-waker --text …`.
 
-### Local development
+Check a deploy without uploading anything (no login needed):
 
 ```sh
-echo 'ADMIN_TOKEN=local-dev-token' > .dev.vars
-npm run dev    # http://localhost:8787, with local KV and Durable Objects
+npx cf deploy --dry-run
 ```
+
+Watch the Worker's logs (alarms, wakes, alerts):
+
+```sh
+npx cf observability tail --worker flymachine-waker --all
+```
+
+## Local development
+
+```sh
+echo "ADMIN_TOKEN=$(openssl rand -hex 16)" > .dev.vars
+npm run dev         # cf dev: http://localhost:8787, local KV and Durable Objects
+```
+
+`cf dev` uses local storage even when `WAKER_KV_NAMESPACE_ID` is set.
+Arguments after `--` go to the development server, e.g.
+`npm run dev -- --port 8799`.
 
 ## Behaviour notes
 
