@@ -84,19 +84,22 @@ All commands run in this `server/` directory.
    `cloudflare.config.ts` later. The Worker URL is then
    `https://flymachine-waker.<subdomain>.workers.dev`.
 
-5. **Create the admin token** (used only to create accounts) and deploy with
-   it. Keep a copy somewhere safe, e.g. a password manager:
+5. **Deploy, then set the admin token** (used only to create accounts). Keep
+   a copy somewhere safe, e.g. a password manager:
 
    ```sh
+   npm run deploy      # cf deploy --no-provision; prints the Worker URL
    umask 077
-   printf 'ADMIN_TOKEN=%s\n' "$(openssl rand -base64 32 | tr -d '\n')" > .admin-token.env
-   npx cf deploy --no-provision --secrets-file .admin-token.env
+   openssl rand -hex 32 > ~/.config/flymachine-waker-admin-token
+   npx cf workers secrets update ADMIN_TOKEN --worker flymachine-waker \
+     --type secret_text --text "$(cat ~/.config/flymachine-waker-admin-token)"
+   npx cf workers secrets list --worker flymachine-waker   # shows ADMIN_TOKEN
    ```
 
-   `cf deploy` builds the Worker, uploads a new version with the secret, and
-   prints the Worker URL. `npx cf workers secrets list --worker flymachine-waker`
-   should now show `ADMIN_TOKEN`. Store the token, then
-   `rm .admin-token.env`.
+   `cf workers secrets update` takes the value on its command line, so run
+   it on a machine you trust. Uploading it with
+   `cf deploy --secrets-file` instead (cf 1.0.0) deployed without error but
+   the Worker then refused the token, so use `secrets update`.
 
 6. **Create an account** for your apps (the waker's own account, not the
    Cloudflare one):
@@ -129,10 +132,9 @@ All commands run in this `server/` directory.
 npm run deploy      # cf deploy --no-provision
 ```
 
-Secrets are not part of `cloudflare.config.ts`: a deploy without
-`--secrets-file` keeps the `ADMIN_TOKEN` already on the Worker. To rotate it,
-deploy again with a new `--secrets-file`, or
-`npx cf workers secrets update ADMIN_TOKEN --worker flymachine-waker --text …`.
+Secrets are not part of `cloudflare.config.ts`: a deploy keeps the
+`ADMIN_TOKEN` already on the Worker. To rotate it, run the
+`cf workers secrets update` command from step 5 with a new value.
 
 Check a deploy without uploading anything (no login needed):
 

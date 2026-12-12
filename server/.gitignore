@@ -5,5 +5,3 @@ node_modules/
 .dev.vars*
 !.dev.vars.example
 .env*
-# Admin token for the first deploy (README.md, "Set up")
-.admin-token.env
