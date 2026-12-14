@@ -13,7 +13,7 @@ import (
 
 	_ "time/tzdata" // WAKER_TZ must work in images without a zoneinfo database
 
-	"flymachine-waker/client/internal/agent"
+	"github.com/jethro-chms/flymachine-waker/client/internal/agent"
 )
 
 func main() {

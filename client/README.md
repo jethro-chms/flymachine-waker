@@ -20,6 +20,16 @@ CGO_ENABLED=0 go build -o flymachine-waker ./cmd/flymachine-waker
 The binary is statically linked and embeds the time zone database, so it
 runs in any Linux image (including `scratch`/distroless-style ones).
 
+Without a checkout:
+
+```sh
+CGO_ENABLED=0 go install github.com/jethro-chms/flymachine-waker/client/cmd/flymachine-waker@<tag or commit>
+```
+
+With Nix, build a pinned commit with `buildGoModule` (`modRoot = "client"`,
+`subPackages = [ "cmd/flymachine-waker" ]`, `env.CGO_ENABLED = 0`) from
+`fetchFromGitHub { owner = "jethro-chms"; repo = "flymachine-waker"; … }`.
+
 ## Run it in the app's image
 
 1. Copy the binary into the image and start it alongside the app (from the

@@ -1,4 +1,4 @@
-module flymachine-waker/client
+module github.com/jethro-chms/flymachine-waker/client
 
 go 1.24
 

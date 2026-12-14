@@ -8,3 +8,7 @@ for the work its app has scheduled.
 
 See [DESIGN.md](DESIGN.md) for how the two fit together, the API and the
 configuration.
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE).
